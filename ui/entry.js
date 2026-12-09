@@ -5,4 +5,5 @@ mount({
   stock: () => import('./stock.js'),
   trace: () => import('./trace.js'),
   register: () => import('./register.js'),
+  segments: () => import('./segments.js'),
 });

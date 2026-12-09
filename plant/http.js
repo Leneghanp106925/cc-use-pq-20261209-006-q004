@@ -47,6 +47,23 @@ async function api(request, url, desk, response) {
     if (collection === 'batches') {
       if (parts.length === 2) return desk.inspection(id);
       if (parts.length === 3 && action === 'stock') return desk.inventory(id);
+      if (parts.length === 3 && action === 'segments') return desk.segmentBoard(id);
+      if (parts.length === 3 && action === 'segment-evaluate') {
+        const start = Number(url.searchParams.get('start'));
+        const end = Number(url.searchParams.get('end'));
+        ensure(Number.isSafeInteger(start) && Number.isSafeInteger(end), 'range', '请提供起止编号');
+        return desk.evaluateRange(id, start, end);
+      }
+      if (parts.length === 3 && action === 'segment-certificate') {
+        const selected = version(url.searchParams, 'version');
+        const receipt = desk.segmentCertificate(id, selected);
+        if (url.searchParams.get('download') === '1') {
+          respond(response, 200, receipt, 'application/json; charset=utf-8',
+            { 'content-disposition': 'attachment; filename="' + id + '-segment-v' + selected + '.json"' });
+          return;
+        }
+        return receipt;
+      }
       if (parts.length === 3 && action === 'certificate') {
         const selected = version(url.searchParams, 'version');
         const receipt = desk.certificate(id, selected);
@@ -76,6 +93,9 @@ async function api(request, url, desk, response) {
     if (collection === 'batches' && parts.length === 1) return desk.registerBatch(body);
     if (collection === 'reports' && parts.length === 1) return desk.submitReport(body);
     if (collection === 'batches' && parts.length === 3 && action === 'decision') return desk.decide(id, body);
+    if (collection === 'batches' && parts.length === 3 && action === 'coverage') return desk.recordCoverage(id, body);
+    if (collection === 'batches' && parts.length === 3 && action === 'segment-decision') return desk.segmentDecide(id, body);
+    if (collection === 'batches' && parts.length === 3 && action === 'rework') return desk.recordRework(id, body);
     if (collection === 'batches' && parts.length === 3 && action === 'ship') return desk.ship(id, body);
   }
   throw new DeskError(404, 'route', '没有此办理入口');

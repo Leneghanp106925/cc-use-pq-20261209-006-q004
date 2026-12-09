@@ -31,7 +31,48 @@ export const stations = {
   wei: { title: '魏工 · 检验员', duty: 'lab' },
   han: { title: '韩工 · 放行主管', duty: 'release' },
   lin: { title: '林工 · 仓储', duty: 'warehouse' },
+  sheng: { title: '程工 · 生产员', duty: 'production' },
 };
+
+// 成衣合成编号按批内连续整数表示：1..batch.quantity，编号段为闭区间 [start, end]。
+export function normalizeSerialRange(value, batch, name = '编号段') {
+  ensure(value && typeof value === 'object' && !Array.isArray(value), 'range', name + '须提供起止编号');
+  const { start, end } = value;
+  ensure(Number.isSafeInteger(start) && Number.isSafeInteger(end), 'range', name + '起止编号须为整数');
+  ensure(start >= 1 && end >= start && end <= batch.quantity,
+    'range', name + '须满足 1 ≤ 起 ≤ 止 ≤ ' + batch.quantity);
+  return { start, end };
+}
+
+export function rangeText(range) {
+  return range.start + '–' + range.end;
+}
+
+export function rangeCount(range) {
+  return range.end - range.start + 1;
+}
+
+export function rangesOverlap(a, b) {
+  return a.start <= b.end && b.start <= a.end;
+}
+
+export function overlapRange(a, b) {
+  if (!rangesOverlap(a, b)) return null;
+  return { start: Math.max(a.start, b.start), end: Math.min(a.end, b.end) };
+}
+
+// 合并相交或相邻的编号段，返回按起点排序的并集。
+export function mergeRanges(ranges) {
+  const sorted = ranges.map(range => ({ start: range.start, end: range.end }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged = [];
+  for (const range of sorted) {
+    const last = merged.at(-1);
+    if (last && range.start <= last.end + 1) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+  return merged;
+}
 
 export class DeskError extends Error {
   constructor(status, code, message, detail = undefined) {
@@ -114,7 +155,8 @@ export function registerBatch(data, fields) {
     }
   }
   const batch = { id, style: fields.style, manufactured: date(fields.manufactured),
-    quantity: amount(fields.quantity, '成衣数量'), parts, decisions: [], movements: [] };
+    quantity: amount(fields.quantity, '成衣数量'), parts, decisions: [], movements: [],
+    coverage: [], segmentDecisions: [], reworks: [] };
   data.batches[id] = batch;
   return batch;
 }

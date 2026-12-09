@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ensure, identifier } from '../quality/catalog.js';
+import { ensure, identifier, normalizeSerialRange, rangeCount, rangesOverlap } from '../quality/catalog.js';
 import { locateReport } from '../quality/reports.js';
 
 export function empty() {
@@ -16,6 +16,9 @@ export function validateSnapshot(data) {
   for (const [id, batch] of Object.entries(data.batches)) {
     ensure(batch.id === id && Number.isSafeInteger(batch.quantity) && batch.quantity > 0,
       'snapshot', '成衣批档案无效', 500);
+    batch.coverage ??= [];
+    batch.segmentDecisions ??= [];
+    batch.reworks ??= [];
     let number = 0;
     for (const decision of batch.decisions) {
       ensure(decision.version === ++number, 'snapshot', '处置单次序不合法', 500);
@@ -23,15 +26,57 @@ export function validateSnapshot(data) {
         if (item.reference) locateReport(data, item.reference);
       }
     }
+    let segmentNumber = 0;
+    for (const decision of batch.segmentDecisions) {
+      ensure(decision.version === ++segmentNumber, 'snapshot', '分段处置单次序不合法', 500);
+      ensure(['released', 'held'].includes(decision.outcome), 'snapshot', '分段处置类别无效', 500);
+      ensure(Array.isArray(decision.ranges) && decision.ranges.length > 0,
+        'snapshot', '分段处置缺少编号段', 500);
+      for (const range of decision.ranges) normalizeSerialRange(range, batch, '分段处置编号段');
+      for (const item of decision.evidence ?? []) {
+        if (item.reference) locateReport(data, item.reference);
+      }
+    }
+    const reworkIds = new Set();
+    for (const rework of batch.reworks) {
+      ensure(typeof rework.id === 'string' && !reworkIds.has(rework.id), 'snapshot', '返工单编号重复', 500);
+      reworkIds.add(rework.id);
+      normalizeSerialRange(rework.range, batch, '返工编号段');
+    }
+    for (const coverage of batch.coverage) {
+      normalizeSerialRange(coverage.range, batch, '覆盖编号段');
+    }
     let dispatched = 0;
+    const occupied = [];
     for (const shipment of batch.movements) {
       ensure(!shipmentIds.has(shipment.reference), 'snapshot', '交接单重复', 500);
       shipmentIds.add(shipment.reference);
-      const decision = batch.decisions.find(item => item.version === shipment.decision);
-      ensure(decision?.outcome === 'released' && decision.fingerprint === shipment.fingerprint,
-        'snapshot', '交接单缺少原放行依据', 500);
       ensure(Number.isSafeInteger(shipment.quantity) && shipment.quantity > 0,
         'snapshot', '出货量无效', 500);
+      if (Array.isArray(shipment.ranges)) {
+        // 编号段交接：数量等于段内件数，段必须出自原分段放行单，且编号全局不重复交接。
+        let counted = 0;
+        for (const rawRange of shipment.ranges) {
+          const range = normalizeSerialRange(rawRange, batch, '交接编号段');
+          counted += rangeCount(range);
+          for (const prior of occupied) {
+            ensure(!rangesOverlap(prior, range), 'snapshot', '同一成衣编号进入两张交接单', 500);
+          }
+          occupied.push(range);
+        }
+        ensure(counted === shipment.quantity, 'snapshot', '交接数量与编号段件数不符', 500);
+        const decision = batch.segmentDecisions.find(item => item.version === shipment.segmentDecision);
+        ensure(decision?.outcome === 'released' && decision.fingerprint === shipment.segmentFingerprint,
+          'snapshot', '编号段交接缺少原分段放行依据', 500);
+        for (const range of shipment.ranges) {
+          ensure(decision.ranges.some(scope => scope.start <= range.start && range.end <= scope.end),
+            'snapshot', '交接编号段超出放行范围', 500);
+        }
+      } else {
+        const decision = batch.decisions.find(item => item.version === shipment.decision);
+        ensure(decision?.outcome === 'released' && decision.fingerprint === shipment.fingerprint,
+          'snapshot', '交接单缺少原放行依据', 500);
+      }
       dispatched += shipment.quantity;
     }
     ensure(dispatched <= batch.quantity, 'snapshot', '出货超量', 500);

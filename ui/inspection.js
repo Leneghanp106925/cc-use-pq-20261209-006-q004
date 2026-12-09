@@ -85,7 +85,8 @@ export async function render(context) {
   const { batch, inventory, inspection, release } = data;
   context.root.replaceChildren(
     el('div', { class: 'page-title' }, el('h2', {}, '检验 ' + batch.id),
-      action('返回总览', 'queue', '', context), action('库存', 'stock', batch.id, context)),
+      action('返回总览', 'queue', '', context), action('分段检验', 'segments', batch.id, context),
+      action('库存', 'stock', batch.id, context)),
     details('当前处置', [
       ['检验', label(inspection.result)], ['处置', label(release.status)],
       ['在库数量', inventory.remaining], ['可出库数量', inventory.available],

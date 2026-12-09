@@ -1,12 +1,13 @@
-import { checks, date, ensure, getCheck, identifier, text, amount } from './catalog.js';
+import { checks, date, ensure, getCheck, identifier, text, amount, normalizeSerialRange } from './catalog.js';
 
 function targetExists(data, kind, lot) {
   if (kind === 'garment') return Object.hasOwn(data.batches, lot);
   return Object.values(data.batches).some(batch => batch.parts.some(part => part.lot === lot));
 }
 
-export function reportKey(target, lot, code) {
-  return [target, lot, code].join('/');
+export function reportKey(target, lot, code, range = null) {
+  const base = [target, lot, code].join('/');
+  return range ? base + '#' + range.start + '-' + range.end : base;
 }
 
 export function normalizeReport(data, body) {
@@ -24,17 +25,22 @@ export function normalizeReport(data, body) {
   'measurement', '检测值精度或范围无效');
   if (code !== 'shrink') ensure(value >= 0, 'measurement', '检测值不能为负');
   if (code === 'appearance') ensure(value <= 5, 'measurement', '外观等级超出范围');
+  let range = null;
+  if (body.range !== undefined && body.range !== null) {
+    ensure(body.target === 'garment', 'range', '编号段报告只适用于成衣编号段');
+    range = normalizeSerialRange(body.range, data.batches[lot], '报告编号段');
+  }
   return {
     target: body.target, lot, code, unit: check.unit, method: check.method, value,
     revision: amount(body.revision, '报告版本', 1, 10000),
     document: identifier(body.document, '报告'),
     laboratory: text(body.laboratory, '实验室', 80),
-    tested: date(body.tested), note: text(body.note, '检验说明', 240),
+    tested: date(body.tested), note: text(body.note, '检验说明', 240), range,
   };
 }
 
 export function receiveReport(data, report) {
-  const key = reportKey(report.target, report.lot, report.code);
+  const key = reportKey(report.target, report.lot, report.code, report.range);
   const previous = data.reports[key] ?? [];
   const same = previous.find(row => row.revision === report.revision);
   if (same) {
@@ -53,7 +59,7 @@ export function receiveReport(data, report) {
 }
 
 export function currentReport(data, requirement) {
-  const key = reportKey(requirement.target, requirement.lot, requirement.code);
+  const key = reportKey(requirement.target, requirement.lot, requirement.code, requirement.range ?? null);
   return data.reports[key]?.at(-1) ?? null;
 }
 
@@ -76,11 +82,12 @@ export function reportReference(report) {
   return report ? {
     target: report.target, lot: report.lot, code: report.code,
     revision: report.revision, document: report.document,
+    range: report.range ?? null,
   } : null;
 }
 
 export function locateReport(data, ref) {
-  const rows = data.reports[reportKey(ref.target, ref.lot, ref.code)];
+  const rows = data.reports[reportKey(ref.target, ref.lot, ref.code, ref.range ?? null)];
   const row = rows?.find(report => report.revision === ref.revision);
   ensure(row && row.document === ref.document, 'report-reference', '报告引用不存在', 500);
   return row;

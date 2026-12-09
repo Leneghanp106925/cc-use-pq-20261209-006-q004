@@ -57,6 +57,11 @@ fieldset { border: 1px solid #d4ded6; margin: 12px 0; border-radius: 6px; }
 .report-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; }
 .history-detail { font-size: 12px; }
 .history-detail table { font-size: 12px; }
+.range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.form-actions { margin: 4px 0 8px; }
+.seg-eval { margin: 6px 0 10px; }
+.seg-eval table { font-size: 12px; }
+.seg-eval .status { font-size: 11px; }
 :focus-visible { outline: 2px solid #477e60; outline-offset: 2px; }
 @media (max-width: 600px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

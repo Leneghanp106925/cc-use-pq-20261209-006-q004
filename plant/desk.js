@@ -1,8 +1,12 @@
-import { stations, styles, checks, role, findBatch, registerBatch } from '../quality/catalog.js';
+import { checks, stations, styles, role, findBatch, registerBatch } from '../quality/catalog.js';
 import { normalizeReport, receiveReport, reportHistory, affectedBatches } from '../quality/reports.js';
 import { inspectEvidence, releaseStatus, registerDecision, certificate, compareDecision } from '../quality/review.js';
 import { qualityLabel } from '../quality/summary.js';
-import { dispatch, inventorySnapshot } from './warehouse.js';
+import { dispatch, dispatchRange, inventorySnapshot, evaluateSegment } from './warehouse.js';
+import {
+  segmentBoard, segmentCertificate,
+  registerCoverage, registerSegmentDecision, registerRework,
+} from '../quality/segments.js';
 import { dashboard, lotTrace } from './trace.js';
 
 export class Desk {
@@ -73,10 +77,45 @@ export class Desk {
     return this.register.read(data => inventorySnapshot(data, findBatch(data, id)));
   }
 
+  evaluateRange(id, start, end) {
+    return this.register.read(data => evaluateSegment(data, findBatch(data, id), start, end));
+  }
+
+  segmentBoard(id) {
+    return this.register.read(data => segmentBoard(data, findBatch(data, id)));
+  }
+
+  segmentCertificate(id, version) {
+    return this.register.read(data => segmentCertificate(data, findBatch(data, id), version));
+  }
+
+  recordCoverage(id, body) {
+    role(body.actor, 'production');
+    return this.register.commit(body.actor, body.request, 'coverage', { id, body }, data =>
+      registerCoverage(data, findBatch(data, id), body, this.clock()));
+  }
+
+  segmentDecide(id, body) {
+    role(body.actor, 'release');
+    return this.register.commit(body.actor, body.request, 'segment-decision', { id, body }, data =>
+      registerSegmentDecision(data, findBatch(data, id), body, this.clock()));
+  }
+
+  recordRework(id, body) {
+    role(body.actor, 'production');
+    return this.register.commit(body.actor, body.request, 'rework', { id, body }, data =>
+      registerRework(data, findBatch(data, id), body, this.clock()));
+  }
+
   ship(id, body) {
     role(body.actor, 'warehouse');
     return this.register.commit(body.actor, body.request, 'shipment', { id, body },
-      data => dispatch(data, findBatch(data, id), body, this.clock()));
+      data => {
+        const batch = findBatch(data, id);
+        return Array.isArray(body.ranges) || body.range
+          ? dispatchRange(data, batch, body, this.clock())
+          : dispatch(data, batch, body, this.clock());
+      });
   }
 
   trace(lot) {
